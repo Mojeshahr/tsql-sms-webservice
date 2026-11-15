@@ -124,6 +124,8 @@ SQL Server Express اصلاً SQL Agent ندارد، و بخش فرستنده پ
 | [token-list.sql](examples/v3/token-list.sql) | `TokenList` | فهرست قالب‌ها |
 | [send-token-single.sql](examples/v3/send-token-single.sql) | `SendTokenSingle` | ارسال قالب به یک شماره |
 | [send-token-single-get.sql](examples/v3/send-token-single-get.sql) | `SendTokenSingle` | همان، با `GET` |
+| [send-token-single-concat-param.sql](examples/v3/send-token-single-concat-param.sql) | `SendTokenSingleConcatParam` | ارسال قالب با پارامترهای جداشده با ; در `p` |
+| [send-token-single-concat-param-get.sql](examples/v3/send-token-single-concat-param-get.sql) | `SendTokenSingleConcatParam` | همان، با `GET` و کدگذاری UTF-8 |
 | [send-token-multi.sql](examples/v3/send-token-multi.sql) | `SendTokenMulti` | یک قالب، چند گیرنده |
 | [status-by-id.sql](examples/v3/status-by-id.sql) | `StatusById` | وضعیت با شناسه سامانه |
 | [status-by-user-trace-id.sql](examples/v3/status-by-user-trace-id.sql) | `StatusByUserTraceId` | وضعیت با شناسه خودتان |
@@ -141,7 +143,7 @@ SQL Server Express اصلاً SQL Agent ندارد، و بخش فرستنده پ
 | فایل | کف نسخه | چرا |
 |---|---|---|
 | `status-by-id.sql` و `status-by-user-trace-id.sql` | 2017 | `STRING_AGG` لازم است، چون `Ids` آرایه‌ای از عدد است و `FOR JSON` فقط آرایه‌ای از شیء می‌سازد |
-| `send.sql` | 2019 | برای percent-encode باید بایت‌های UTF-8 گرفته شود و collation از نوع UTF-8 از ۲۰۱۹ آمده |
+| `send.sql`, `send-token-single-concat-param-get.sql` | 2019 | برای percent-encode باید بایت‌های UTF-8 گرفته شود و collation از نوع UTF-8 از ۲۰۱۹ آمده |
 
 </div>
 

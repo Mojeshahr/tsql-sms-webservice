@@ -120,6 +120,8 @@ T-SQL.
 | [token-list.sql](examples/v3/token-list.sql) | `TokenList` | The account's templates |
 | [send-token-single.sql](examples/v3/send-token-single.sql) | `SendTokenSingle` | Send a template to one number |
 | [send-token-single-get.sql](examples/v3/send-token-single-get.sql) | `SendTokenSingle` | The same, over `GET` |
+| [send-token-single-concat-param.sql](examples/v3/send-token-single-concat-param.sql) | `SendTokenSingleConcatParam` | Template values separated by ; in `p` |
+| [send-token-single-concat-param-get.sql](examples/v3/send-token-single-concat-param-get.sql) | `SendTokenSingleConcatParam` | The same, over `GET` with UTF-8 encoding |
 | [send-token-multi.sql](examples/v3/send-token-multi.sql) | `SendTokenMulti` | One template, many recipients |
 | [status-by-id.sql](examples/v3/status-by-id.sql) | `StatusById` | Status by the service's id |
 | [status-by-user-trace-id.sql](examples/v3/status-by-user-trace-id.sql) | `StatusByUserTraceId` | Status by your own id |
@@ -133,7 +135,7 @@ Two exceptions:
 | File | Floor | Why |
 |---|---|---|
 | `status-by-id.sql`, `status-by-user-trace-id.sql` | 2017 | needs `STRING_AGG`, because `Ids` is an array of numbers and `FOR JSON` only produces arrays of objects |
-| `send.sql` | 2019 | percent-encoding needs the UTF-8 bytes of the text, and UTF-8 collations arrived in 2019 |
+| `send.sql`, `send-token-single-concat-param-get.sql` | 2019 | percent-encoding needs the UTF-8 bytes of the text, and UTF-8 collations arrived in 2019 |
 
 ## Things that will save you time
 

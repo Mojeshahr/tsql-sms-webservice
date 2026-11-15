@@ -27,7 +27,7 @@ BEGIN
 END;
 
 DECLARE @Url nvarchar(4000) = CONCAT(
-    N'https://api.sms-webservice.com/api/V3/Send',
+    N'https://www.payam-resan.com/api/V3/Send',
     N'?ApiKey=', @ApiKey,
     N'&Sender=', @Sender,
     N'&Text=', @Encoded,

@@ -14,7 +14,7 @@
 DECLARE @ApiKey nvarchar(100) = (SELECT TOP (1) ApiKey FROM dbo.PayamResanSettings);
 
 DECLARE @Url nvarchar(4000) = CONCAT(
-    N'https://api.sms-webservice.com/api/V3/SendTokenSingle',
+    N'https://www.payam-resan.com/api/V3/SendTokenSingle',
     N'?ApiKey=', @ApiKey,
     N'&TemplateKey=verifycode',
     N'&Destination=9121112222',

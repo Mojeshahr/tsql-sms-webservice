@@ -28,7 +28,7 @@ EXEC @Status = sp_OACreate N'MSXML2.ServerXMLHTTP.6.0', @Object OUTPUT;
 IF @Status <> 0 THROW 50000, N'ساخت شیء HTTP ناموفق بود. Ole Automation Procedures روشن است؟', 1;
 
 EXEC sp_OAMethod @Object, N'open', NULL, N'POST',
-     N'https://api.sms-webservice.com/api/V3/SendMultiple', N'false';
+     N'https://www.payam-resan.com/api/V3/SendMultiple', N'false';
 EXEC sp_OAMethod @Object, N'setRequestHeader', NULL,
      N'Content-Type', N'application/json; charset=utf-8';
 EXEC sp_OAMethod @Object, N'send', NULL, @Payload;

@@ -82,10 +82,11 @@ service silently fails to see an array. An array of bare numbers, as `Ids` and
 
 ## Rule six: state the version floor per file
 
-The baseline is SQL Server 2016 for `JSON_VALUE` and `OPENJSON`. Two files sit
-higher and each says so in its own header: the two status files need 2017 for
-`STRING_AGG`, and `send.sql` needs 2019 for a UTF-8 collation, because
-percent-encoding requires the UTF-8 bytes and T-SQL has no built-in encoder.
+The baseline is SQL Server 2016 for `JSON_VALUE` and `OPENJSON`. Files with a
+higher floor say so in their headers: the two status files need 2017 for
+`STRING_AGG`; `send.sql` and `send-token-single-concat-param-get.sql` need 2019
+for a UTF-8 collation, because percent-encoding requires the UTF-8 bytes and
+T-SQL has no built-in encoder.
 
 If a change raises a floor, write it in the file header **and** in the README
 table. A floor that is only in one of the two is how this gets wrong.

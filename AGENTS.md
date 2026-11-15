@@ -1,7 +1,7 @@
 # Working with this repository
 
 You are looking at T-SQL examples for the **Payam Resan** SMS web service
-(`api.sms-webservice.com`, API V3), an Iranian SMS provider. Someone is probably
+(`www.payam-resan.com`, API V3), an Iranian SMS provider. Someone is probably
 asking you to send SMS from inside SQL Server — usually from an ERP, accounting
 or clinic system where the business logic already lives in the database.
 
@@ -75,13 +75,15 @@ exceptions, and both are real:
 | File | Needs | Why |
 |---|---|---|
 | `status-by-id.sql`, `status-by-user-trace-id.sql` | 2017 | `STRING_AGG` — `Ids` is an array of numbers and `FOR JSON` only produces arrays of objects |
-| `send.sql` | 2019 | percent-encoding needs the UTF-8 bytes of the text, and UTF-8 collations arrived in 2019 |
+| `send.sql`, `send-token-single-concat-param-get.sql` | 2019 | percent-encoding needs the UTF-8 bytes of the text, and UTF-8 collations arrived in 2019 |
 
 `send.sql` is also longer and more fragile than the alternative — use `SendBulk`
 unless there is a specific reason not to.
 
 `send-token-single-get.sql` stays at 2016 because all its values are ASCII. If a
 parameter turns Persian, take the encoding pattern from `send.sql`.
+The new `send-token-single-concat-param-get.sql` uses that pattern for all four
+query values, including Persian text and the semicolon in `p`; it requires 2019.
 
 ## Rule 4: the key lives in a table, not the code
 
