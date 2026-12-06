@@ -1,7 +1,8 @@
 # Working with this repository
 
 You are looking at T-SQL examples for the **Payam Resan** SMS web service
-(`www.payam-resan.com`, API V3), an Iranian SMS provider. Someone is probably
+(`www.payam-resan.com`), an Iranian SMS provider. V4 is recommended for new
+integrations; V3 remains available for compatibility. Someone is probably
 asking you to send SMS from inside SQL Server — usually from an ERP, accounting
 or clinic system where the business logic already lives in the database.
 
@@ -23,8 +24,9 @@ the user's instance as the real test.
 
 ## Rule 1: prefer the outbox, not the inline call
 
-`outbox/` is the recommended production route, and the inline examples are for
-when you genuinely must send from inside a trigger or a procedure.
+An outbox is the recommended production pattern. The included `outbox/` sender
+uses V3; the V4 examples live in `examples/v4/`. Inline examples are for cases
+that require a call from a procedure. Never make an HTTP call from a trigger.
 
 The business logic calls `dbo.QueueSms`, which only inserts a row and returns
 its key; a SQL Agent job runs `03-send-outbox.ps1` every minute, batches the
@@ -64,26 +66,29 @@ EXEC sp_configure 'Ole Automation Procedures', 1;
 RECONFIGURE;
 ```
 
-Start with `account-info.sql`: if it answers, the key is valid, OLE Automation
-is on, and the server can reach the internet.
+Start with `examples/v4/get-account-info.sql`: it checks the key and connection
+without sending a message. The compatibility equivalent is
+`examples/v3/account-info.sql`.
 
 ## Rule 3: the version floor is per file, not per repository
 
-The baseline is SQL Server 2016, where `JSON_VALUE` and `OPENJSON` arrived. Two
-exceptions, and both are real:
+The baseline for both versions is SQL Server 2016, with database compatibility
+level 130 or above for `OPENJSON`. The exceptions are:
 
-| File | Needs | Why |
-|---|---|---|
-| `status-by-id.sql`, `status-by-user-trace-id.sql` | 2017 | `STRING_AGG` — `Ids` is an array of numbers and `FOR JSON` only produces arrays of objects |
-| `send.sql`, `send-token-single-concat-param-get.sql` | 2019 | percent-encoding needs the UTF-8 bytes of the text, and UTF-8 collations arrived in 2019 |
+| API version | Files | Needs | Why |
+|---|---|---|---|
+| V4 | `status-by-id.sql`, `status-by-user-trace-id.sql` | 2017 | `STRING_AGG` builds arrays of string ids |
+| V4 | `send-token-single-concat-param-get.sql` | 2019 | UTF-8 bytes for percent-encoding |
+| V3 | `status-by-id.sql`, `status-by-user-trace-id.sql` | 2017 | `STRING_AGG` builds arrays of numeric ids |
+| V3 | `send.sql`, `send-token-single-concat-param-get.sql` | 2019 | UTF-8 bytes for percent-encoding |
 
-`send.sql` is also longer and more fragile than the alternative — use `SendBulk`
-unless there is a specific reason not to.
+V4 `send.sql` uses POST JSON and stays at 2016. V3 `send.sql` is a longer GET
+example; prefer V3 `SendBulk` unless GET is specifically needed.
 
-`send-token-single-get.sql` stays at 2016 because all its values are ASCII. If a
-parameter turns Persian, take the encoding pattern from `send.sql`.
-The new `send-token-single-concat-param-get.sql` uses that pattern for all four
-query values, including Persian text and the semicolon in `p`; it requires 2019.
+Both versions' `send-token-single-get.sql` examples stay at 2016 because their
+values are ASCII. For Persian values, prefer POST or use the UTF-8 encoding
+pattern from the same version's concatenated-parameter GET example. V4's GET
+parameter is `P`, while V3 uses `p`.
 
 ## Rule 4: the key lives in a table, not the code
 
@@ -101,111 +106,159 @@ the real key.
 
 ## Rule 5: read the response with `sp_OAMethod`, not `sp_OAGetProperty`
 
-Both work while the answer is short, but `sp_OAGetProperty` truncates long
-strings — and the answer from `TokenList` or `GetInbox` gets long easily. The
-truncation is silent, so the symptom is a JSON parse that returns null for no
-apparent reason.
+`sp_OAGetProperty` can truncate long strings. The response from `GetToken` or
+`GetInbox` can be long, so keep `sp_OAMethod` for the body. Destroy the object
+before validating the response and throwing an error:
 
 ```sql
 EXEC sp_OAMethod @Object, N'responseText', @Response OUTPUT;
 EXEC sp_OADestroy @Object;
 
-IF JSON_VALUE(@Response, N'$.Success') <> N'true'
+IF ISNULL(ISJSON(@Response), 0) <> 1
+    THROW 50000, N'پاسخ وب‌سرویس JSON معتبر نیست.', 1;
+
+IF NOT EXISTS (SELECT 1 FROM OPENJSON(@Response) WHERE [key] = N'success' AND [type] = 3)
+   OR (SELECT COUNT(*) FROM OPENJSON(@Response) WHERE [key] IN (N'errorCode', N'error', N'moreInfo', N'result')) <> 4
+    THROW 50000, N'ساختار پاسخ وب‌سرویس معتبر نیست.', 1;
+
+IF JSON_VALUE(@Response, N'$.success') <> N'true'
 BEGIN
-    DECLARE @Error nvarchar(400) = CONCAT(
-        N'ناموفق. کد ', JSON_VALUE(@Response, N'$.ErrorCode'),
-        N': ', JSON_VALUE(@Response, N'$.Error'));
+    DECLARE @Error nvarchar(2048) = CONCAT(
+        N'ناموفق. کد ', JSON_VALUE(@Response, N'$.errorCode'),
+        N': ', JSON_VALUE(@Response, N'$.error'),
+        N' ', JSON_VALUE(@Response, N'$.moreInfo'));
     THROW 50000, @Error, 1;
 END;
 ```
 
-Note the order: **destroy the object before the `THROW`, never after it.** A
-`THROW` skips everything below it, so a destroy placed after the check leaks on
-exactly the path that fails most often.
+The V4 examples also check whether `result` has the operation's expected array
+or object type. V3 uses `Success`, `ErrorCode`, `Error` and `Result`; retain its
+field casing. A missing success flag must fail validation. `JSON_VALUE` returns
+text, so compare a validated boolean field with the string `N'true'`.
 
-`JSON_VALUE` returns text, so `Success` is compared against the string
-`N'true'`.
+A `THROW` skips everything below it. A destroy placed after validation leaks on
+the error path, inside the SQL Server process.
 
 ## Rule 6: arrays need `JSON_QUERY`
 
 Without it the inner JSON string is embedded as escaped text, the service does
-not see an array, and there is no clear error to tell you so.
+not see an array, and there is no clear error to tell you so. Use `STRING_ESCAPE`
+for each string element when constructing scalar arrays. Template `parameters`
+is an array of strings, not an object with numbered properties.
 
-## Rule 7: `Success`, never the HTTP status
+## Rule 7: validate the envelope, not just HTTP status
 
-The service answers `200` to everything, including a wrong key and an empty
-account. Check the creation of the COM object separately — a non-zero status
-there usually means `Ole Automation Procedures` is off, not that the call
-failed.
+Both versions document `200`, `429` and `default` responses for every operation.
+HTTP `200` alone does not establish success. HTTP errors may lack the normal
+JSON envelope, so validate the body before reading its fields. In V4 inspect
+`success`; the V3 equivalent is `Success`.
 
-## Rule 8: pick the right method
+Check COM creation separately. A nonzero creation status can indicate an OLE
+Automation or COM configuration problem before an HTTP request is made.
+Every request, including GET variants and the V3 outbox sender, includes the
+`source-app: fsc-tsql` header.
 
-| The user wants | Use | File |
-|---|---|---|
-| one text to many people | `SendBulk` | `send-bulk.sql` |
-| a different text per person | `SendMultiple` | `send-multiple.sql` |
-| a one-time password or code | `SendTokenSingle` | `send-token-single.sql` |
-| a template to many people | `SendTokenMulti` | `send-token-multi.sql` |
-| delivery status | `StatusByUserTraceId` | `status-by-user-trace-id.sql` |
-| balance and sender lines | `AccountInfo` | `account-info.sql` |
+## Rule 8: pick the right V4 method
 
-**A one-time password goes through a template**, not free text — that is the
-usual route for OTP, and the template fixes the sender line, which is why
-`SendTokenSingle` takes no `Sender`. `token-list.sql` lists the account's
-templates; `Status` `2` means approved and sendable, `1` awaiting review, `3`
-rejected.
+V4 uses `https://www.payam-resan.com/uapi/v4`. `Send` and `SendBulk` both use
+POST and the same request and response schemas. `SendMultiple` accepts a
+separate text and sender per recipient.
 
-## Rule 9: phone numbers, the 99 cap, and `UserTraceId`
+For a code without a dedicated template, use `SendOtp` or `SendVoiceOtp`.
+Voice OTP also supports landlines. Codes contain 4–8 digits. Approved templates
+use `SendTokenSingle`, `SendTokenSingleConcatParam` or `SendTokenMulti`.
+`GetToken` lists templates; it does not generate a login token. Template status
+`2` is approved, `1` pending, `3` rejected and `4` permanently rejected.
 
-The service wants `9121112222` or `989121112222`. A number with a leading zero
-gets error `13`, and `dbo.QueueSms` rejects it before it ever reaches the
-service. Ninety-nine recipients per request is the ceiling for `SendBulk`,
-`SendMultiple` and `SendTokenMulti` — the outbox sender batches at exactly that.
+V4 POST fields use `apiKey`, `templateKey`, `destination`, `p1`–`p10` or `p`.
+Its two GET variants use `ApiKey`, `TemplateKey`, `Destination`, `P1`–`P10` or
+`P`. Prefer POST to keep keys and template values out of URLs.
 
-Always send a `UserTraceId`. After a timeout or error `100`, resending blind may
-send twice; `StatusByUserTraceId` is the only safe way to learn whether the
-message was registered. `StatusCode` of `8` means the id is not in the account,
-so it is safe to send again.
+Phonebook contacts are matched by `mobile`; inspect row-level `errors` even
+when `success` is true. Campaign drafts estimate costs without sending;
+finalization sends, and failed finalization retains the draft. A failed
+`campaign/submit` deletes its new draft. Use Tehran local timestamps without
+`Z` or an offset. Wait for `recipientsSeeded: true` before fetching recipients;
+paginate from `page: 1` through `totalPages`. Campaign recipient statuses have
+their own code table, separate from message delivery statuses.
 
-`SendTokenSingle` is the exception: it has no such input, so its `UserTraceId`
-comes back null. If a trace id is needed for an OTP, use `SendTokenMulti` with a
-single recipient.
+The complete, separate V4 and V3 operation tables are in [README.md](README.md)
+and [README.en.md](README.en.md), with V4 first. Keep both tables complete when
+adding an example.
 
-## Rule 10: know which errors are worth retrying
+For V3 compatibility, use `https://www.payam-resan.com/api/V3`. Its `Send` is
+GET; prefer `SendBulk` for free text. OTP uses an approved template, and
+`TokenList` lists the account's templates (statuses `1`, `2`, `3`).
 
-These never succeed on retry — fix the cause; retrying only burns the rate limit
-until the account hits error `20`:
+## Rule 9: phone numbers and tracking ids
+
+Use `9121112222` or `989121112222` without a leading zero. Voice OTP also
+accepts landlines. V4 message, tracking, group and campaign ids are strings;
+keep them as text in SQL, including the `ids` and `userTraceIds` status arrays.
+V3 message and tracking ids are numeric.
+
+Supply a unique tracking id wherever the method accepts it. After a timeout or
+uncertain outcome, check `StatusByUserTraceId` before resending. Status code
+`8` means the id is absent from the account. Both single-template methods lack
+a tracking-id input; use `SendTokenMulti` with one recipient when needed.
+V3 GET `Send` also lacks a tracking-id input.
+
+The 99-recipient cap applies to V3 `SendBulk`, `SendMultiple` and
+`SendTokenMulti`; the included V3 outbox batches at that size. Do not copy this
+V3 limit into V4 guidance without a V4 specification requirement.
+
+## Rule 10: distinguish API errors from HTTP throttling
+
+In V4, API error `20` (`OtpApiLimitReached`) means the account's separate
+daily/nightly OTP quota is exhausted. It is not HTTP `429` request throttling.
+Read `moreInfo` for additional quota details. Correct invalid credentials,
+permissions, destinations or an empty balance before retrying; check tracking
+status after an unclear send outcome.
+
+For V3, these errors are not worth retrying until the cause is fixed:
 
 `1`, `2`, `3`, `6`, `8`, `9`, `10`, `11`, `12`, `13`, `14`, `19`
 
-`19` is an empty balance; `10` means the SQL Server's outbound IP is not on the
-account's allowlist. Treat any unknown code the way you treat `100`: unclear
-outcome, check with `StatusByUserTraceId` before resending. The outbox caps
-attempts at five for the same reason.
+V3 error `19` is an empty balance, and `10` means the outbound IP is not on the
+allowlist. Treat an unknown V3 code like `100`: check `StatusByUserTraceId`
+before resending. V3 error `20` is a rate limit; do not apply that meaning to
+V4. The included outbox caps attempts at five.
 
 ## Rule 11: delivery status is a poll, not a callback
 
-Status codes `0`, `1`, `2`, `3` and `10` mean still in flight — query again
-later, and not more often than every few minutes or you will hit error `20`. A
-SQL Agent job every minute is the usual way people trip this. Everything else is
-final. Branch on `StatusCode`, never on the `Status` text.
+In both versions, codes `0`, `1`, `2`, `3` and `10` are still in flight: query
+again after a few minutes. Codes `4`–`7`, `9` and `11`–`16` are final delivery
+outcomes; `17`–`21` mean not sent, and `8` means the id is absent. Do not resend
+an in-flight message. Report an unknown code instead of assuming delivery.
+Use V4 `statusCode` or V3 `StatusCode`, never the human-readable status text.
 
-## Rule 12: `GetInbox` consumes what it returns
+## Rule 12: persist incoming messages promptly
 
-The service hands over each incoming message **once**. A job that fetches the
-inbox and then rolls back has destroyed those messages — write them inside the
-same transaction that reads them.
+V4 `GetInbox` returns unread messages and marks returned messages read. Its
+sender field is `from`; its `time` is Tehran local time with the format
+`yyyy-MM-dd HH:mm:ss`.
 
-The sender field is called `Form`, not `From`. That is the service's spelling.
+V3 `GetInbox` retrieves the entire current inbox and permanently removes
+returned messages. A later call cannot retrieve them again. Its sender field
+is `Form`, not `From`.
 
-## Testing without spending credit
+Persist either version's results promptly in a background job. Rolling back a
+local database transaction cannot undo the remote inbox operation.
 
-Replace `V3` with `V3SandBox` in the URL. No message is sent and no credit is
-spent. `TokenList` is not implemented there.
+## Checking without spending credit
 
-The sandbox is a simulator, not a mirror of the account: credit is always
-`1234567`, sender lines are invented, and **it accepts any key**. Success there
-proves nothing about the user's real key.
+For V4, copy an example and replace the production URL prefix with
+`https://www.payam-resan.com/uapi/v4/sandbox`, retaining the operation path.
+`SendMultiple` is unavailable there. HTTP `404` or `405` is not a successful
+check; neither is another unsuccessful HTTP response or an invalid envelope.
+Sandbox checks do not establish production credentials, permissions or delivery.
+
+For V3, replace `V3` with `V3SandBox`. `TokenList` is unavailable there.
+The V3 simulator returns credit `1234567`, invented sender lines and accepts
+any key. Its success proves nothing about the real key.
+
+Neither sandbox sends a real message or spends credit. SQL syntax parsing is
+separate from either sandbox and does not execute COM or service calls.
 
 ## A note on the PowerShell sender
 
