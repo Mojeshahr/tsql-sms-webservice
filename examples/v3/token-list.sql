@@ -20,10 +20,18 @@ EXEC sp_OAMethod @Object, N'open', NULL, N'POST',
      N'https://www.payam-resan.com/api/V3/TokenList', N'false';
 EXEC sp_OAMethod @Object, N'setRequestHeader', NULL,
      N'Content-Type', N'application/json; charset=utf-8';
+EXEC sp_OAMethod @Object, N'setRequestHeader', NULL,
+     N'source-app', N'fsc-tsql';
 EXEC sp_OAMethod @Object, N'send', NULL, @Payload;
 
 EXEC sp_OAMethod @Object, N'responseText', @Response OUTPUT;
 EXEC sp_OADestroy @Object;
+
+IF ISNULL(ISJSON(@Response), 0) <> 1
+    THROW 50000, N'پاسخ وب‌سرویس JSON معتبر نیست.', 1;
+
+IF NOT EXISTS (SELECT 1 FROM OPENJSON(@Response) WHERE [key] = N'Success' AND [type] = 3)
+    THROW 50000, N'ساختار پاسخ وب‌سرویس معتبر نیست.', 1;
 
 IF JSON_VALUE(@Response, N'$.Success') <> N'true'
 BEGIN

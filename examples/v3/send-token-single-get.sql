@@ -26,10 +26,18 @@ EXEC @Status = sp_OACreate N'MSXML2.ServerXMLHTTP.6.0', @Object OUTPUT;
 IF @Status <> 0 THROW 50000, N'ساخت شیء HTTP ناموفق بود. Ole Automation Procedures روشن است؟', 1;
 
 EXEC sp_OAMethod @Object, N'open', NULL, N'GET', @Url, N'false';
+EXEC sp_OAMethod @Object, N'setRequestHeader', NULL,
+     N'source-app', N'fsc-tsql';
 EXEC sp_OAMethod @Object, N'send';
 
 EXEC sp_OAMethod @Object, N'responseText', @Response OUTPUT;
 EXEC sp_OADestroy @Object;
+
+IF ISNULL(ISJSON(@Response), 0) <> 1
+    THROW 50000, N'پاسخ وب‌سرویس JSON معتبر نیست.', 1;
+
+IF NOT EXISTS (SELECT 1 FROM OPENJSON(@Response) WHERE [key] = N'Success' AND [type] = 3)
+    THROW 50000, N'ساختار پاسخ وب‌سرویس معتبر نیست.', 1;
 
 IF JSON_VALUE(@Response, N'$.Success') <> N'true'
 BEGIN

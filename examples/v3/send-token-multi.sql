@@ -23,7 +23,7 @@ DECLARE @Payload nvarchar(max) = (
            N'postcode' AS TemplateKey,
            (SELECT Destination,
                    UserTraceId,
-                   JSON_QUERY((SELECT Barcode AS [0], City AS [1] FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)) AS Parameters
+                   JSON_QUERY(CONCAT(N'["', STRING_ESCAPE(Barcode, 'json'), N'","', STRING_ESCAPE(City, 'json'), N'"]')) AS Parameters
             FROM @Recipients
             FOR JSON PATH) AS Recipients
     FOR JSON PATH, WITHOUT_ARRAY_WRAPPER
@@ -38,10 +38,18 @@ EXEC sp_OAMethod @Object, N'open', NULL, N'POST',
      N'https://www.payam-resan.com/api/V3/SendTokenMulti', N'false';
 EXEC sp_OAMethod @Object, N'setRequestHeader', NULL,
      N'Content-Type', N'application/json; charset=utf-8';
+EXEC sp_OAMethod @Object, N'setRequestHeader', NULL,
+     N'source-app', N'fsc-tsql';
 EXEC sp_OAMethod @Object, N'send', NULL, @Payload;
 
 EXEC sp_OAMethod @Object, N'responseText', @Response OUTPUT;
 EXEC sp_OADestroy @Object;
+
+IF ISNULL(ISJSON(@Response), 0) <> 1
+    THROW 50000, N'پاسخ وب‌سرویس JSON معتبر نیست.', 1;
+
+IF NOT EXISTS (SELECT 1 FROM OPENJSON(@Response) WHERE [key] = N'Success' AND [type] = 3)
+    THROW 50000, N'ساختار پاسخ وب‌سرویس معتبر نیست.', 1;
 
 IF JSON_VALUE(@Response, N'$.Success') <> N'true'
 BEGIN

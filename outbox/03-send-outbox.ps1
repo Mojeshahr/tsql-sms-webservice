@@ -76,6 +76,7 @@ ORDER BY QueuedAt;
     $response = Invoke-RestMethod `
         -Method Post `
         -Uri 'https://www.payam-resan.com/api/V3/SendMultiple' `
+        -Headers @{ 'source-app' = 'fsc-tsql' } `
         -ContentType 'application/json; charset=utf-8' `
         -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) `
         -TimeoutSec 30
